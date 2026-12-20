@@ -34,12 +34,44 @@ jobs:
       - name: Typecheck
         run: npm -w react run typecheck
 
+      - name: Test
+        run: npm -w react run test
+
       - name: Build
         run: npm -w react run build
 
       - name: Copy LICENSE
         run: cp LICENSE react/LICENSE
 
+      # A version already on npm (the manual first publish, or a re-run) is skipped, not failed.
+      - name: Check if already published
+        id: published
+        run: |
+          if npm view "@tejerka/glitchspeak-react@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "::notice::@tejerka/glitchspeak-react@${GITHUB_REF_NAME#v} is already on npm — skipping the publish."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Both workflows start on the same tag: never put a react release on npm before the core
+      # release it was built against, or installing it would pull a core that does not exist yet.
+      - name: Wait for core on npm
+        if: steps.published.outputs.exists == 'false'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for attempt in $(seq 1 40); do
+            if npm view "@tejerka/glitchspeak@$version" version >/dev/null 2>&1; then
+              echo "@tejerka/glitchspeak@$version is on npm."
+              exit 0
+            fi
+            echo "Waiting for @tejerka/glitchspeak@$version ($attempt/40)…"
+            sleep 15
+          done
+          echo "::error::@tejerka/glitchspeak@$version did not reach npm within 10 minutes — check the core publish."
+          exit 1
+
       - name: Publish
+        if: steps.published.outputs.exists == 'false'
         run: npm publish
         working-directory: react

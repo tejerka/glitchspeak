@@ -31,12 +31,27 @@ jobs:
       - name: Typecheck
         run: npm -w core run typecheck
 
+      - name: Test
+        run: npm -w core run test
+
       - name: Build
         run: npm -w core run build
 
       - name: Copy README and LICENSE
         run: cp README.md core/README.md && cp LICENSE core/LICENSE
 
+      # A version already on npm (the manual first publish, or a re-run) is skipped, not failed.
+      - name: Check if already published
+        id: published
+        run: |
+          if npm view "@tejerka/glitchspeak@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "::notice::@tejerka/glitchspeak@${GITHUB_REF_NAME#v} is already on npm — skipping the publish."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish
+        if: steps.published.outputs.exists == 'false'
         run: npm publish
         working-directory: core
