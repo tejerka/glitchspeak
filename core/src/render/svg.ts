@@ -48,7 +48,23 @@ const XML_ESCAPES: Readonly<Record<string, string>> = {
 const escapeXml = (value: string): string =>
   value.replace(/[&<>"']/g, (char) => XML_ESCAPES[char] as string);
 
-const length = (text: string): number => Array.from(text).length;
+// Measure a whole grapheme (including its modifiers or joiners) just once.
+// Common East Asian wide/fullwidth ranges, emoji presentation and keycaps.
+const wide =
+  /\p{Emoji_Presentation}|\uFE0F|\u20E3|[\u1100-\u115F\u2329\u232A\u2E80-\u303E\u3040-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE19\uFE30-\uFE6F\uFF01-\uFF60\uFFE0-\uFFE6\u{1B000}-\u{1B2FF}\u{20000}-\u{3FFFD}]/u;
+const segmenter =
+  typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : undefined;
+
+const cells = (text: string): number => {
+  if (/^[ -~]*$/.test(text)) return text.length;
+  if (!segmenter) return Array.from(text).length;
+
+  let count = 0;
+  for (const { segment } of segmenter.segment(text)) count += wide.test(segment) ? 2 : 1;
+  return count;
+};
 
 const round = (value: number): number => Math.round(value * 100) / 100;
 
@@ -88,7 +104,7 @@ const visibility = (from: number, to: number, timing: { cycle: number; loop: boo
 };
 
 const columns = (line: readonly FrameToken[]): number =>
-  line.reduce((sum, token) => sum + (token.mistyped ? 0 : length(token.text)), 0);
+  line.reduce((sum, token) => sum + (token.mistyped ? 0 : cells(token.text)), 0);
 
 /**
  * A self-contained animated SVG: no script, no external resource. It plays wherever an SVG shows
@@ -117,7 +133,7 @@ export const timelineToSvg = (timeline: Timeline, options: SvgRenderOptions = {}
   const finalWidth = (line: readonly FrameToken[]) =>
     line.reduce(
       (sum, token) =>
-        sum + length(token.text) * (token.kind === "resolved" ? RESOLVED_WIDTH : CHAR_WIDTH),
+        sum + cells(token.text) * (token.kind === "resolved" ? RESOLVED_WIDTH : CHAR_WIDTH),
       0,
     ) * fontSize;
   const contentWidth = Math.max(
@@ -144,7 +160,7 @@ export const timelineToSvg = (timeline: Timeline, options: SvgRenderOptions = {}
     const parts: string[] = [];
 
     for (const token of line) {
-      const chars = length(token.text);
+      const chars = cells(token.text);
       const hidden = glowOnly && token.kind !== "resolved" ? ' fill-opacity="0"' : "";
 
       if (token.kind === "resolved") {
@@ -172,7 +188,7 @@ export const timelineToSvg = (timeline: Timeline, options: SvgRenderOptions = {}
   const cursorAt = (lines: readonly (readonly FrameToken[])[]) => {
     const last = lines.length - 1;
     const line = lines[last] ?? [];
-    const mistyped = line.some((token) => token.mistyped) ? 1 : 0;
+    const mistyped = cells(line.find((token) => token.mistyped)?.text ?? "");
 
     return { x: round(x0 + (columns(line) + mistyped) * cw), y: baseline(Math.max(0, last)) };
   };

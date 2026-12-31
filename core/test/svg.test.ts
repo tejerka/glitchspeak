@@ -14,6 +14,26 @@ test("renderSvg — a standalone, accessible SVG", () => {
   assert.ok(!/href="http/.test(svg));
 });
 
+test("renderSvg — mono tokens and the next word share a grapheme grid", () => {
+  const options = { encode: "clean", resolve: "none", timing: "instant" } as const;
+
+  for (const word of ["🤖", "⚠️", "👩‍💻", "🇯🇵", "1️⃣", "漢", "あ", "한", "Ａ"]) {
+    const svg = renderSvg(`${word} a`, options);
+
+    // At 20px the left padding is 20px and a cell is 12px.
+    assert.match(svg, /<tspan x="20" textLength="24"/, word);
+    assert.match(svg, /<tspan x="56" textLength="12"/, word);
+    assert.match(svg, /<svg [^>]*width="112"/, word);
+  }
+
+  for (const word of ["e", "e\u0301"]) {
+    const svg = renderSvg(`${word} a`, options);
+
+    assert.match(svg, /<tspan x="20" textLength="12"/, word);
+    assert.match(svg, /<tspan x="44" textLength="12"/, word);
+  }
+});
+
 test("renderSvg — deterministic", () => {
   assert.equal(renderSvg(TEXT, { seed: 3 }), renderSvg(TEXT, { seed: 3 }));
 });
